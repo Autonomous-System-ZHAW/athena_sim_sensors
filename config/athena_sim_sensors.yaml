@@ -1,0 +1,21 @@
+# Sensor emulator for Athena in Isaac Sim (replaces the vesc_driver).
+# Values measured on the real car (bag real_mpc_athena_kurs, 2026-11-24).
+sensor_emulator:
+  ros__parameters:
+    sim_odom_topic: /sim/odom        # exact state from Isaac
+    sim_imu_topic: /sim/imu/raw      # exact IMU from Isaac (rad/s, m/s^2)
+    rate_hz: 50.0                    # real VESC: 50 Hz for /sensors/core and /sensors/imu/raw
+    seed: -1                         # -1 = random noise, >= 0 = repeatable noise
+
+    # VESC speed telemetry (/sensors/core, state.speed in ERPM)
+    erpm_per_mps: 3930.0             # measured: ERPM / Vicon speed = 3932
+    erpm_noise_std: 0.0              # ERPM, 0 = no noise
+    standstill_speed: 0.01           # m/s, below this the VESC reports 0 ERPM
+    voltage: 8.2                     # V, 2S battery
+
+    # VESC IMU (/sensors/imu/raw)
+    imu_frame_id: ""                 # real car: empty frame_id
+    gyro_sign: [1.0, 1.0, 1.0]       # measured: yaw rate positive in a left turn, like Isaac
+    gyro_bias_deg_s: [0.0, 0.0, -0.03]  # measured bias at standstill (z)
+    gyro_noise_std_deg_s: 0.07       # measured noise at standstill
+    accel_in_g: true                 # real VESC reports acceleration in g
