@@ -10,8 +10,12 @@ Publishes (same topics, types and units as the vesc_driver on the real car)
   /sensors/imu/raw                  sensor_msgs/Imu             deg/s, g
   /sensors/servo_position_command   std_msgs/Float64            echo of the servo command
 
-/sensors/core and /sensors/imu/raw are published by a timer at `rate_hz` (real car: 50 Hz)
-with the latest exact values. The servo command is echoed immediately, like the vesc_driver does.
+/sensors/core is published by a timer at `rate_hz` (real car: 50 Hz) with the latest exact speed.
+/sensors/imu/raw is published immediately for every /sim/imu/raw message, with the stamp of that
+message: a timer at 50 Hz on the 60 Hz sim clock waited up to one extra tick (measured +18 ms).
+The servo command is echoed immediately, like the vesc_driver does.
+Until the first servo command arrives, the timer reports `initial_servo_position`, like the
+vesc_driver at startup; otherwise vesc_to_odom publishes no wheel odometry.
 The computation is in `sensor_emulator.py`.
 """
 
@@ -38,6 +42,12 @@ class SensorEmulatorNode(Node):
         self.imu_frame_id = str(self.declare_parameter("imu_frame_id", "").value)
         seed = int(self.declare_parameter("seed", -1).value)
         seed = None if seed < 0 else seed
+
+        # servo position reported until the first command arrives (centre = 0.5)
+        self.servo_received = False
+        self.initial_servo_position = float(
+            self.declare_parameter("initial_servo_position", 0.5).value
+        )
 
         # VESC speed telemetry
         self.vesc = VescModel(
@@ -69,7 +79,6 @@ class SensorEmulatorNode(Node):
         )
 
         self.speed = None  # latest forward speed [m/s]
-        self.sim_imu = None  # latest exact IMU message
 
         self.core_pub = self.create_publisher(VescStateStamped, "/sensors/core", 10)
         self.imu_pub = self.create_publisher(Imu, "/sensors/imu/raw", 10)
@@ -89,22 +98,47 @@ class SensorEmulatorNode(Node):
         self.create_timer(1.0 / rate_hz, self.on_timer)
 
         self.get_logger().info(
-            f"sensor_emulator started: {sim_odom_topic} + {sim_imu_topic} -> /sensors/core, "
-            f"/sensors/imu/raw at {rate_hz:g} Hz; {self.vesc}; {self.imu}"
+            f"sensor_emulator started: {sim_odom_topic} -> /sensors/core at {rate_hz:g} Hz, "
+            f"{sim_imu_topic} -> /sensors/imu/raw per message; {self.vesc}; {self.imu}"
         )
 
     def on_sim_odom(self, msg: Odometry):
         self.speed = msg.twist.twist.linear.x
 
     def on_sim_imu(self, msg: Imu):
-        self.sim_imu = msg
+        # publish every Isaac IMU sample immediately, stamped with its physics step
+        raw = Imu()
+        raw.header.stamp = msg.header.stamp
+        raw.header.frame_id = self.imu_frame_id
+        raw.orientation = msg.orientation
+        rate = msg.angular_velocity
+        x, y, z = self.imu.angular_velocity((rate.x, rate.y, rate.z))
+        raw.angular_velocity.x, raw.angular_velocity.y, raw.angular_velocity.z = (
+            x,
+            y,
+            z,
+        )
+        accel = msg.linear_acceleration
+        ax, ay, az = self.imu.linear_acceleration((accel.x, accel.y, accel.z))
+        (
+            raw.linear_acceleration.x,
+            raw.linear_acceleration.y,
+            raw.linear_acceleration.z,
+        ) = (ax, ay, az)
+        self.imu_pub.publish(raw)
 
     def on_servo_command(self, msg: Float64):
         # the vesc_driver echoes every servo command it sends to the hardware
+        self.servo_received = True
         self.servo_pub.publish(Float64(data=msg.data))
 
     def on_timer(self):
         stamp = self.get_clock().now().to_msg()
+
+        # like the vesc_driver at startup: report the initial servo position until the first
+        # command arrives, otherwise vesc_to_odom publishes no wheel odometry
+        if not self.servo_received:
+            self.servo_pub.publish(Float64(data=self.initial_servo_position))
 
         if self.speed is not None:
             core = VescStateStamped()
@@ -112,27 +146,6 @@ class SensorEmulatorNode(Node):
             core.state.speed = self.vesc.erpm(self.speed)
             core.state.voltage_input = self.vesc.voltage
             self.core_pub.publish(core)
-
-        if self.sim_imu is not None:
-            raw = Imu()
-            raw.header.stamp = stamp
-            raw.header.frame_id = self.imu_frame_id
-            raw.orientation = self.sim_imu.orientation
-            rate = self.sim_imu.angular_velocity
-            x, y, z = self.imu.angular_velocity((rate.x, rate.y, rate.z))
-            raw.angular_velocity.x, raw.angular_velocity.y, raw.angular_velocity.z = (
-                x,
-                y,
-                z,
-            )
-            accel = self.sim_imu.linear_acceleration
-            ax, ay, az = self.imu.linear_acceleration((accel.x, accel.y, accel.z))
-            (
-                raw.linear_acceleration.x,
-                raw.linear_acceleration.y,
-                raw.linear_acceleration.z,
-            ) = (ax, ay, az)
-            self.imu_pub.publish(raw)
 
 
 def main(args=None):
