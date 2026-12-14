@@ -2,7 +2,7 @@
 # (athena_vesc_controller/vesc_ackermann/launch/*.launch.xml).
 ackermann_to_vesc_node:
   ros__parameters:
-    speed_to_erpm_gain: 3793.0
+    speed_to_erpm_gain: 3910.0
     speed_to_erpm_offset: 0.0
     steering_angle_to_servo_gain_left: 0.86
     steering_angle_to_servo_gain_right: 0.86
@@ -13,7 +13,7 @@ vesc_to_odom_node:
   ros__parameters:
     odom_frame: odom
     base_frame: base_link
-    speed_to_erpm_gain: 3793.0
+    speed_to_erpm_gain: 3910.0
     speed_to_erpm_offset: 0.0
     use_servo_cmd_to_calc_angular_velocity: true
     steering_angle_to_servo_gain_left: 0.86
